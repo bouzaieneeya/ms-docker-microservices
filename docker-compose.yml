@@ -1,0 +1,117 @@
+# Lancement de toute l'architecture :  docker compose up --build
+services:
+
+  # 1) Eureka démarre en premier
+  eureka-server:
+    build: ./eureka-server
+    image: ms/eureka-server
+    container_name: eureka-server
+    ports:
+      - "8761:8761"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8761/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - ms-net
+
+  # 2) Deux instances de la même image ms-student-service (ports différents)
+  ms-student-1:
+    build: ./ms-student-service
+    image: ms/student
+    container_name: ms-student-1
+    environment:
+      SERVER_PORT: 8081
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    ports:
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8081/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - ms-net
+
+  ms-student-2:
+    build: ./ms-student-service
+    image: ms/student
+    container_name: ms-student-2
+    environment:
+      SERVER_PORT: 8082
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    ports:
+      - "8082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+    networks:
+      - ms-net
+
+  # 3) Reservation attend que les deux instances Student soient prêtes
+  ms-reservation:
+    build: ./ms-reservation-service
+    image: ms/reservation
+    container_name: ms-reservation
+    environment:
+      SERVER_PORT: 8083
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    ports:
+      - "8083:8083"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8083/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      ms-student-1:
+        condition: service_healthy
+      ms-student-2:
+        condition: service_healthy
+    networks:
+      - ms-net
+
+  # 4) La Gateway démarre en dernier
+  gateway:
+    build: ./gateway
+    image: ms/gateway
+    container_name: gateway
+    environment:
+      SERVER_PORT: 9000
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+    ports:
+      - "9000:9000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9000/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    depends_on:
+      eureka-server:
+        condition: service_healthy
+      ms-student-1:
+        condition: service_healthy
+      ms-reservation:
+        condition: service_healthy
+    networks:
+      - ms-net
+
+networks:
+  ms-net:
+    driver: bridge
